@@ -130,3 +130,20 @@ Remember the order is:
 # Quick Reference
 
 Make a small reference guide of steps for yourself down here!
+
+1. checking for local, unuploaded updates:
+   ```bash
+   git status
+   ```
+2. adding changes
+   ```bash
+   git add .
+   ```
+3. committing changes
+   ```bash
+   git commit -m "message"
+   ```
+4. pushing to github
+   ```bash
+   git push
+   ```
