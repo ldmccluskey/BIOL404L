@@ -578,75 +578,88 @@ With the packages installed, you will not need to run the installation a second 
 
 1. Load the libraries for the analyses
    ```bash
-   YOUR CODE HERE
+   library("tximport")
+   library("DESeq2")
+   library("apeglm")
+   library("txdbmaker")
+   library("AnnotationDbi")
+   library("pheatmap")
    ```
 
 2. Read the `tx2gene` table. You just need to put the `PATH` in its place
    ```bash
-   tx2gene <- read.CSV(PATH-TO-TX2GENE-TABLE)
+   tx2gene <- read.CSV(file.path(dir, "dmel.tx2gene.csv"))
    ```
 
 3. Read your meta-data file. I recommend using the `dir` and the filename like in this lab
    ```bash
-   YOUR CODE HERE
+   samples <- read.csv(file.path(dir, "DGE.Drosophila.Metadata.csv"))
    ```
 
 4. Have `R` find your `quant.sf` files
    ```bash
-   YOUR CODE HERE
+   quant_files <- file.path(dir, samples$quant_folder, "quant.sf") 
+   print(quant_files)
    ```
 
 5. Link the gene-IDs to the outputs from Salmon with `tximport`
    ```bash
-   YOUR CODE HERE
+   txi <- tximport(quant_files, type = "salmon", tx2gene = tx2gene)
    ```
 
 6. Set up your experimental design
    ```bash
-   YOUR CODE HERE
+   samples$group <- factor(paste(samples$Geographic.Location, samples$Temperature, sep = "_")) #says theres an intersection
    ```
 
 7. Prepare the `DESeq2` dataframe
    ```bash
-   YOUR CODE HERE
+   dds <- DESeqDataSetFromTximport(txi, colData = samples, design = ~ group) #NOT SURE THIS IS RIGHT
    ```
 
 8. Explore your dataframe, if you would like!
    ```bash
-   YOUR CODE HERE
+   rld = rlog(dds, blind = TRUE)
+   plotPCA(rld, intgroup = 'Temperature')
    ```
 
 9. Remove rows from the `DESeq2` dataframe that are essentially "empty"
    ```bash
-   YOUR CODE HERE
+   good_rows <- rowSums(counts(dds)) >= 10
+   dds <- dds[good_rows,]
    ```
 
 10. Run `DESeq2`
    ```bash
-   YOUR CODE HERE
+   dds <- DESeq(dds)
    ```
 
 11. Check the comparisons you can do
    ```bash
-   YOUR CODE HERE
+   resultsNames(dds)
    ```
 
 12. Get the raw results from your contrast you want to compare
    ```bash
-   YOUR CODE HERE
+   #using maine_21_29 as the example for the rest of the steps
+   res_maine_21_29 <- results(dds, contrast = c("group", "Maine_29C", "Maine_21C"), alpha = 0.05)
+   summary(res_maine_21_29)
    ```
 
 13. Make sure to adjust the log2-fold change with `lfcShrink`
    ```bash
-   YOUR CODE HERE
+   res_maine_21_29_apeglm <- lfcShrink(dds, coef = "group_Maine_29C_vs_Maine_21C", type = 'apeglm', res = res_maine_21_29)
+   summary(res_maine_21_29)
    ```
 
 14. Make the MA-plot
    ```bash
-   YOUR CODE HERE
+   plotMA(res_maine_21_29, ylim=c(-2,2))
+   plotMA(res_maine_21_29_apeglm, ylim=c(-2,2))
    ```
 
 15. Save the results table for this particular comparison
    ```bash
-   YOUR CODE HERE
+   out_csv <- file.path(dir,"Maine.21C_29C.DEG.csv")
+   write.csv(as.data.frame(res_maine_21_29_apeglm), file = out_csv)
    ```
