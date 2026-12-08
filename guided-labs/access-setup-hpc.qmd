@@ -343,7 +343,7 @@ In it we will install several pieces of software:
    ```
 10. Once this is finished, you will need to make one more container! Updating the
 `prep_conda_env.sh` script, you will need to:
-   - [ ] create a new container called `txpt_quant`
+   - [ ] create a new container called `txtp_quant`
    - [ ] install `salmon`
    - [ ] install `star`
 
