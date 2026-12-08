@@ -483,4 +483,168 @@ With the packages installed, you will not need to run the installation a second 
 1. Loading the libraries
   ```bash
   library(ggplot2)
+  library(clusterProfiler)
+  library(AnnotationHub)
+  library(ashr)
+  library(dplyr)
+  library(RColorBrewer)
+  library(tibble)
+  library(tidyr)
+  library(scales)
   ```
+2. confirm empty rows are trimmed from dataset for DESeq2
+   ```bash
+   good_rows <- rowSums(counts(dds)) >= 10
+   dds <- dds[good_rows,]
+   ```
+
+3. Set reference genome and run DESeq2
+   ```bash
+   dds$group <- relevel(dds$group, ref = "Maine_21C")
+   dds <- DESeq(dds)
+   ```
+4. Observe results using ashr instead of apeglm - good for multiple factor interactions
+   ```bash
+   result_maine_21C_29C_ashr <- lfcShrink(dds, contrast=c("group", "Maine_29C", "Maine_21C"), type = 'ashr', alpha = 0.05)
+
+   summary(result_maine_21C_29C_ashr)
+   ```
+5. Making new columns in a dataset
+   ```bash
+   samples$sample_name <- paste(samples$Geographic.Location, samples$Temperature, samples$Replicate, sep = "_")
+   ```
+6. giving dds column names
+   ```bash
+   colnames(dds) <- samples$sample_name
+   ```
+   
+7. Normalization
+   ```bash
+   normalized_counts <- counts(dds, normalized=T) %>%
+    data.frame() %>%
+     rownames_to_column(var="gene") %>%
+     as_tibble()
+   ```
+   
+8. Making a heatmap
+   ```bash
+   pheatmap(normalized_counts[2:13],
+         color = heat_colors, #can be whatever color scheme you want
+         cluster_rows = T,
+         cluster_cols = T,
+         show_rownames = F,
+         border_color = NA,
+         fontsize = 10,
+         scale = "row",
+         treeheight_row = 0,
+         height = 20)
+   ```
+   
+9. Making a volcano plot
+a. data cleaning/manipulation before the plot
+
+    ```bash
+    res_df <- as.data.frame(result_maine_21C_29C_ashr) %>%
+      tibble::rownames_to_column("gene")
+    res_df <- res_df %>% filter(!is.na(padj)) #removing missing rows
+    ```
+    
+b. significance thresholds
+
+    ```bash
+    res_df <- res_df %>%
+      mutate(diffexpressed = case_when(
+      log2FoldChange > 1 & padj < 0.05 ~ "UP",
+      log2FoldChange < -1 & padj < 0.05 ~ "DOWN",
+      TRUE ~ "NOT"
+    ))
+     ```
+     
+c. plotting!
+
+    ```bash
+    ggplot(res_df, aes(x = log2FoldChange, y = -log10(padj), color = diffexpressed)) + # plots the points and colors them based on their "type" of expression
+      geom_point(alpha = 0.6, size = 1.5) + xlim(-2, 2) + # defines the size and opacity (alpha) of the points. alpha is NOT the p-value
+      scale_color_manual(values = c("DOWN" = "blue", "NOT" = "grey", "UP" = "red")) + # manually setting the colors for our DEGs
+      geom_vline(xintercept = c(-1, 1), linetype = "dashed") + # makes the x-axis log2-fold change lines at x = -1 and x = 1
+      geom_hline(yintercept = -log10(0.05), linetype = "dashed") + # makes the y-axis adjusted p-value line
+      theme_minimal() + # keeps the plot less crowded
+      labs(x = "log2 Fold Change",
+           y = "-log10 Adjusted p-value",
+           color = "Expression") # labeles the axes and legend
+
+
+      ```
+    
+d. saving!
+
+    ```bash
+    write.csv(result_maine_21C_29C_ashr, file.path(dir, "Maine_21C_29C.DGE.csv"), row.names = FALSE)
+
+    write.csv(normalized_counts, file.path(dir, "Dmel_NormCounts.DGE.csv"), row.names = FALSE)
+
+    save(dds, file = file.path(dir, "Dmel.DDS.rda"))
+    ```
+    
+10. gene ontology enrichment
+a. initializing annotation hub
+   ```bash
+   ah <- AnnotationHub()
+   ```
+b. finding the organism (replace with scientific name of organism)
+   ```bash
+   query(ah, c("Drosophila melanogaster", "OrgDb"))
+   ```
+c. selecting the organisn
+   ```bash
+   org_db <- ah[["AH121952"]]
+   ```
+d. making smaller datasets for analysis
+   ```bash
+   sig_degs <- res_df %>% filter(diffexpressed != "NOT")
+   only_up_degs <- res_df %>% filter(diffexpressed == "UP")
+   only_down_degs <- res_df %>% filter(diffexpressed == "DOWN")
+   all_gene_names <- c(res_df$gene)
+   sig_deg_names <- c(sig_degs$gene)
+   sig_up_names <- c(only_up_degs$gene)
+   sig_down_names <- c(only_down_degs$gene)
+   ```
+e. clean/standardize gene titles
+   ```bash
+   clean_sig_deg_names <- unlist(lapply(sig_deg_names, function(x) gsub("Dmel_", "", x)))
+   clean_uni_names <- unlist(lapply(all_gene_names, function(x) gsub("Dmel_", "", x)))
+   clean_sig_up_names <- unlist(lapply(sig_up_names, function(x) gsub("Dmel_", "", x)))
+   clean_sig_down_names <- unlist(lapply(sig_down_names, function(x) gsub("Dmel_", "", x)))
+   ```
+f. run enrichment
+   ```bash
+   ego <- enrichGO(
+    gene = clean_sig_deg_names,
+    universe = clean_uni_names,
+    OrgDb = org_db,
+    keyType = "FLYBASECG", # adjust keyType based on your input IDs
+    ont = "BP", # BP: Biological Process, MF: Molecular Function, CC: Cellular Component, ALL: get all of them!
+    pAdjustMethod = "BH",
+    qvalueCutoff = 0.05,
+    readable = TRUE)
+   ```
+   
+g. plot
+   ```bash
+   dotplot(ego, showCategory=50)
+   ```
+   ```bash
+    ego_sim <- enrichplot::pairwise_termsim(ego)
+    emapplot(ego_sim, showCategory = 50)
+    ```
+11. save
+```bash
+    goa_summary <- data.frame(ego)
+    up_goa_summary <- data.frame(sig_up_ego)
+    down_goa_summary <- data.frame(sig_down_ego)
+
+    write.csv(goa_summary, file.path(dir, "Maine_21C_29C.All_DEGs.GOEnrichment.csv"))
+    write.csv(up_goa_summary, file.path(dir, "Maine_21C_29C.UpReg_DEGs.GOEnrichment.csv"))
+    write.csv(up_goa_summary, file.path(dir, "Maine_21C_29C.DownReg_DEGs.GOEnrichment.csv"))
+    ```
+   
